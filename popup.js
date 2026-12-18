@@ -126,7 +126,7 @@ function renderDownloads() {
           </div>
           <div class="download-controls">
             ${download.status === 'awaiting_confirmation' ? 
-              `<button class="control-btn" data-action="confirmDownload" data-gid="${download.confirmationId || download.gid}" title="Confirm & Start">✓</button>` :
+              `<button class="control-btn" data-action="confirmDownload" data-gid="${download.confirmationId || download.gid}" title="Start in aria2">✓</button>` :
               download.status === 'active' || download.status === 'waiting' ? 
               `<button class="control-btn" data-action="pause" data-gid="${download.gid}" title="Pause">⏸️</button>` : 
               download.status === 'complete' ?
@@ -374,57 +374,23 @@ function highlightFolderCopyButton(btn, ok) {
   }, 3500);
 }
 
-async function confirmDownload(confirmationId) {
+function confirmDownload(confirmationId) {
   const download = downloads[confirmationId];
   if (!download || download.status !== 'awaiting_confirmation') {
     alert('Confirmation request expired or invalid');
     refreshDownloads();
     return;
   }
-  
-  try {
-    // Check if File System Access API is available
-    if (!window.showSaveFilePicker) {
-      // Fallback to simple prompt
-      const currentName = download.filename || '';
-      const confirmedName = prompt('Confirm filename (or edit):', currentName);
-      
-      if (!confirmedName || !confirmedName.trim()) {
-        cancelConfirmation(confirmationId);
-        return;
-      }
-      
-      startDownloadWithFilename(confirmationId, confirmedName.trim(), null);
-      return;
-    }
-    
-    // Open native file picker
-    const suggestedName = download.filename || 'download';
-    const fileHandle = await window.showSaveFilePicker({
-      suggestedName: suggestedName,
-      types: [{
-        description: 'All Files',
-        accept: {'*/*': []}
-      }],
-      excludeAcceptAllOption: false
-    });
-    
-    // Get the selected path and filename
-    const file = await fileHandle.getFile();
-    const selectedFilename = file.name;
-    
-    // Get directory path (we'll pass to background to extract directory)
-    startDownloadWithFilename(confirmationId, selectedFilename, fileHandle);
-    
-  } catch (error) {
-    if (error.name === 'AbortError') {
-      // User cancelled the file picker
-      console.log('File picker cancelled by user');
-      return;
-    }
-    console.error('File picker error:', error);
-    alert('Failed to open file picker: ' + error.message);
+
+  const filename = (download.filename || '').trim();
+  if (!filename) {
+    alert('Missing filename');
+    return;
   }
+
+  // Start in aria2 using the name already on the row and the configured download directory.
+  // showSaveFilePicker writes an empty file and the popup often closes before aria2 is told.
+  startDownloadWithFilename(confirmationId, filename, null);
 }
 
 function startDownloadWithFilename(confirmationId, filename, fileHandle) {

@@ -631,6 +631,18 @@ function getActiveDownloadCount() {
   ).length;
 }
 
+// Drop a stuck "Confirm Filename" row for this URL so a real aria2 add can replace it.
+function clearAwaitingConfirmationForUrl(url) {
+  let removed = false;
+  for (const [id, download] of Object.entries(downloads)) {
+    if (download && download.status === 'awaiting_confirmation' && download.url === url) {
+      delete downloads[id];
+      removed = true;
+    }
+  }
+  return removed;
+}
+
 // Check if download already exists (prevent duplicates)
 function isDuplicateDownload(url, filename) {
   const downloadsArray = Object.values(downloads);
@@ -720,6 +732,11 @@ async function addDownload(url, filename, metadata = {}, skipConfirmation = fals
     const errorMessage = 'Download directory is not configured. Open Aria2Chrome settings and enter an absolute path like /home/you/Downloads.';
     logError('Missing download directory configuration', { url, filename });
     return { success: false, error: errorMessage };
+  }
+
+  // Directory batch and other skip-confirm adds should replace a leftover confirm row.
+  if (skipConfirmation && clearAwaitingConfirmationForUrl(url)) {
+    await saveDownloads();
   }
   
   // Check for duplicates
@@ -2569,7 +2586,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             pageTitle: item.pageTitle || sender?.tab?.title || ''
           };
           
-          const result = await addDownload(item.url, item.filename, metadata);
+          // Listing names are already known. Send straight to aria2 (active or queued).
+          const result = await addDownload(item.url, item.filename, metadata, true);
           
           if (result.success) {
             addedCount += 1;
